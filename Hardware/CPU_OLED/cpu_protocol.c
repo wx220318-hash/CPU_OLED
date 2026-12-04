@@ -48,10 +48,17 @@ static bool parse_decimal(const char *digits, unsigned maximum, uint8_t *result)
     return true;
 }
 
-static bool parse_body(const char *body, CpuSample *sample)
+static bool parse_body(const char *body, TelemetryFrame *frame)
 {
-    if (memcmp(body, "CPU,", 4) != 0 || body[7] != ',' || body[PAYLOAD_LENGTH] != '*') {
+    if (memcmp(body + 1, "PU,", 3) != 0 || body[7] != ',' || body[PAYLOAD_LENGTH] != '*') {
         return false;
+    }
+
+    TelemetryFrame result;
+    switch (body[0]) {
+    case 'C': result.device = TELEMETRY_CPU; break;
+    case 'G': result.device = TELEMETRY_GPU; break;
+    default: return false;
     }
 
     const int high = hex_digit(body[PAYLOAD_LENGTH + 1]);
@@ -60,23 +67,22 @@ static bool parse_body(const char *body, CpuSample *sample)
         return false;
     }
 
-    CpuSample result;
-    if (!parse_decimal(body + 4, 100, &result.usage_percent) ||
-        !parse_decimal(body + 8, 125, &result.temperature_celsius)) {
+    if (!parse_decimal(body + 4, 100, &result.sample.usage_percent) ||
+        !parse_decimal(body + 8, 125, &result.sample.temperature_celsius)) {
         return false;
     }
 
-    *sample = result;
+    *frame = result;
     return true;
 }
 
-void CpuFrame_Reset(CpuFrameParser *parser)
+void TelemetryParser_Reset(TelemetryParser *parser)
 {
     parser->length = 0;
     parser->receiving = false;
 }
 
-bool CpuFrame_Push(CpuFrameParser *parser, uint8_t byte, CpuSample *sample)
+bool TelemetryParser_Push(TelemetryParser *parser, uint8_t byte, TelemetryFrame *frame)
 {
     if (byte == '@') {
         parser->length = 0;
@@ -88,10 +94,10 @@ bool CpuFrame_Push(CpuFrameParser *parser, uint8_t byte, CpuSample *sample)
     }
     if (byte == '\n') {
         parser->receiving = false;
-        return parser->length == sizeof(parser->body) && parse_body(parser->body, sample);
+        return parser->length == sizeof(parser->body) && parse_body(parser->body, frame);
     }
     if (parser->length == sizeof(parser->body)) {
-        CpuFrame_Reset(parser);
+        TelemetryParser_Reset(parser);
         return false;
     }
 

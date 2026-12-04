@@ -5,13 +5,23 @@ internal static class TelemetryFrame
 {
     internal static string Encode(double? usage, double? temperature)
     {
+        return Encode("CPU", usage, temperature);
+    }
+
+    internal static string EncodeGpu(double? usage, double? temperature)
+    {
+        return Encode("GPU", usage, temperature);
+    }
+
+    private static string Encode(string device, double? usage, double? temperature)
+    {
         if (!IsInRange(usage, 100) || !IsInRange(temperature, 125))
             return null;
 
         int usagePercent = (int)Math.Round(usage.Value, MidpointRounding.AwayFromZero);
         int degreesCelsius = (int)Math.Round(temperature.Value, MidpointRounding.AwayFromZero);
-        string payload = String.Format(CultureInfo.InvariantCulture, "CPU,{0:D3},{1:D3}",
-                                       usagePercent, degreesCelsius);
+        string payload = String.Format(CultureInfo.InvariantCulture, "{0},{1:D3},{2:D3}",
+                                       device, usagePercent, degreesCelsius);
         return "@" + payload + "*" + CalculateCrc(payload).ToString("X2", CultureInfo.InvariantCulture) + "\n";
     }
 

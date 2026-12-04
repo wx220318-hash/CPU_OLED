@@ -1,23 +1,23 @@
 #include "cpu_monitor.h"
 
-enum { CPU_TIMEOUT_MS = 3000 };
+enum { TELEMETRY_TIMEOUT_MS = 3000 };
 
-void CpuMonitor_Start(CpuMonitor *monitor, uint32_t now_ms)
+void TelemetryMonitor_Start(TelemetryMonitor *monitor, uint32_t now_ms)
 {
-    monitor->reading = (CpuReading){.state = CPU_WAIT};
+    monitor->reading = (TelemetryReading){.state = TELEMETRY_WAIT};
     monitor->since_ms = now_ms;
 }
 
-void CpuMonitor_Accept(CpuMonitor *monitor, CpuSample sample, uint32_t received_ms)
+void TelemetryMonitor_Accept(TelemetryMonitor *monitor, TelemetrySample sample, uint32_t received_ms)
 {
-    monitor->reading = (CpuReading){.state = CPU_LIVE, .sample = sample};
+    monitor->reading = (TelemetryReading){.state = TELEMETRY_LIVE, .sample = sample};
     monitor->since_ms = received_ms;
 }
 
-CpuReading CpuMonitor_Read(CpuMonitor *monitor, uint32_t now_ms)
+TelemetryReading TelemetryMonitor_Read(TelemetryMonitor *monitor, uint32_t now_ms)
 {
-    if (monitor->reading.state != CPU_NO_DATA && (now_ms - monitor->since_ms) >= CPU_TIMEOUT_MS) {
-        monitor->reading = (CpuReading){.state = CPU_NO_DATA};
+    if (monitor->reading.state != TELEMETRY_NO_DATA && (now_ms - monitor->since_ms) >= TELEMETRY_TIMEOUT_MS) {
+        monitor->reading = (TelemetryReading){.state = TELEMETRY_NO_DATA};
     }
     return monitor->reading;
 }

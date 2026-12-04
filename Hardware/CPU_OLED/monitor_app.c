@@ -1,20 +1,22 @@
 #include "monitor_app.h"
 
+#include <string.h>
+
 #include "cpu_uart.h"
 #include "monitor_screen.h"
 #include "ssd1306.h"
 
 enum { OLED_RETRY_MS = 250 };
 
-static CpuMonitor monitor;
+static TelemetryMonitor monitors[TELEMETRY_DEVICE_COUNT];
 static I2C_HandleTypeDef *display_bus;
 static Ssd1306 display;
 static OledFrame frame;
-static CpuReading displayed;
+static TelemetryReading displayed[TELEMETRY_DEVICE_COUNT];
 static bool display_ready;
 static uint32_t last_display_attempt;
 
-static bool same_reading(CpuReading left, CpuReading right)
+static bool same_reading(TelemetryReading left, TelemetryReading right)
 {
     return left.state == right.state &&
            left.sample.usage_percent == right.sample.usage_percent &&
@@ -24,23 +26,34 @@ static bool same_reading(CpuReading left, CpuReading right)
 void MonitorApp_Start(UART_HandleTypeDef *uart, I2C_HandleTypeDef *i2c)
 {
     const uint32_t now = HAL_GetTick();
-    CpuMonitor_Start(&monitor, now);
+    for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
+        TelemetryMonitor_Start(&monitors[device], now);
+    }
     CpuUart_Start(uart);
     display_bus = i2c;
+    display_ready = false;
     last_display_attempt = now - OLED_RETRY_MS;
 }
 
 void MonitorApp_Poll(void)
 {
-    CpuSample sample;
-    uint32_t received_ms;
-    uint32_t now;
-    if (CpuUart_Take(&sample, &received_ms, &now)) {
-        CpuMonitor_Accept(&monitor, sample, received_ms);
+    const CpuUartSnapshot incoming = CpuUart_Take();
+    const uint32_t now = incoming.observed_ms;
+    TelemetryReading current[TELEMETRY_DEVICE_COUNT];
+    bool changed = !display_ready;
+    bool hide_previous = false;
+    for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
+        const CpuUartReading received = incoming.readings[device];
+        if (received.pending) {
+            TelemetryMonitor_Accept(&monitors[device], received.sample, received.received_ms);
+        }
+        current[device] = TelemetryMonitor_Read(&monitors[device], now);
+        changed = changed || !same_reading(current[device], displayed[device]);
+        hide_previous = hide_previous || (displayed[device].state == TELEMETRY_LIVE &&
+                                          current[device].state != TELEMETRY_LIVE);
     }
 
-    const CpuReading current = CpuMonitor_Read(&monitor, now);
-    if (display_ready && same_reading(current, displayed)) {
+    if (!changed) {
         return;
     }
 
@@ -54,12 +67,10 @@ void MonitorApp_Poll(void)
         }
     }
 
-    const bool hide_previous = display_ready && displayed.state == CPU_LIVE &&
-                               current.state == CPU_NO_DATA;
     MonitorScreen_Render(&frame, current);
-    display_ready = Ssd1306_Write(&display, &frame, hide_previous);
+    display_ready = Ssd1306_Write(&display, &frame, display_ready && hide_previous);
     if (display_ready) {
-        displayed = current;
+        memcpy(displayed, current, sizeof(displayed));
     } else {
         last_display_attempt = HAL_GetTick();
     }

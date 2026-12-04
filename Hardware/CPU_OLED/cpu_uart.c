@@ -1,19 +1,19 @@
 #include "cpu_uart.h"
 
 static UART_HandleTypeDef *input_uart;
-static CpuFrameParser parser;
+static TelemetryParser parser;
 static uint8_t input_byte;
 
-// The interrupt owns these fields until the foreground takes a snapshot.
-static volatile CpuSample latest_sample;
-static volatile uint32_t latest_tick;
-static volatile bool sample_pending;
+// Each device has its own latest sample even when the two frames arrive together.
+static volatile CpuUartReading latest[TELEMETRY_DEVICE_COUNT];
 
 void CpuUart_Start(UART_HandleTypeDef *uart)
 {
     input_uart = uart;
-    sample_pending = false;
-    CpuFrame_Reset(&parser);
+    for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
+        latest[device].pending = false;
+    }
+    TelemetryParser_Reset(&parser);
     (void)HAL_UART_Receive_IT(uart, &input_byte, 1);
 }
 
@@ -23,11 +23,11 @@ void CpuUart_OnReceive(UART_HandleTypeDef *uart)
         return;
     }
 
-    CpuSample sample;
-    if (CpuFrame_Push(&parser, input_byte, &sample)) {
-        latest_sample = sample;
-        latest_tick = HAL_GetTick();
-        sample_pending = true;
+    TelemetryFrame frame;
+    if (TelemetryParser_Push(&parser, input_byte, &frame)) {
+        latest[frame.device].sample = frame.sample;
+        latest[frame.device].received_ms = HAL_GetTick();
+        latest[frame.device].pending = true;
     }
     (void)HAL_UART_Receive_IT(uart, &input_byte, 1);
 }
@@ -38,23 +38,24 @@ void CpuUart_OnError(UART_HandleTypeDef *uart)
         return;
     }
 
-    CpuFrame_Reset(&parser);
+    TelemetryParser_Reset(&parser);
     if (uart->RxState == HAL_UART_STATE_READY) {
         (void)HAL_UART_Receive_IT(uart, &input_byte, 1);
     }
 }
 
-bool CpuUart_Take(CpuSample *sample, uint32_t *received_ms, uint32_t *observed_ms)
+CpuUartSnapshot CpuUart_Take(void)
 {
+    CpuUartSnapshot snapshot = {0};
     const uint32_t previous_interrupt_mask = __get_PRIMASK();
     __disable_irq();
-    *observed_ms = HAL_GetTick();
-    const bool pending = sample_pending;
-    if (pending) {
-        *sample = latest_sample;
-        *received_ms = latest_tick;
-        sample_pending = false;
+    snapshot.observed_ms = HAL_GetTick();
+    for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
+        if (latest[device].pending) {
+            snapshot.readings[device] = latest[device];
+            latest[device].pending = false;
+        }
     }
     __set_PRIMASK(previous_interrupt_mask);
-    return pending;
+    return snapshot;
 }

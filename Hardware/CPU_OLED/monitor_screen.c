@@ -24,6 +24,7 @@ static const struct {
     {'C', {0x3e, 0x41, 0x41, 0x41, 0x22}},
     {'D', {0x7f, 0x41, 0x41, 0x41, 0x3e}},
     {'E', {0x7f, 0x49, 0x49, 0x49, 0x41}},
+    {'G', {0x3e, 0x41, 0x49, 0x49, 0x7a}},
     {'I', {0x00, 0x41, 0x7f, 0x41, 0x00}},
     {'L', {0x7f, 0x40, 0x40, 0x40, 0x40}},
     {'M', {0x7f, 0x02, 0x0c, 0x02, 0x7f}},
@@ -33,6 +34,7 @@ static const struct {
     {'T', {0x01, 0x01, 0x7f, 0x01, 0x01}},
     {'U', {0x3f, 0x40, 0x40, 0x40, 0x3f}},
     {'W', {0x7f, 0x20, 0x18, 0x20, 0x7f}},
+    {'-', {0x08, 0x08, 0x08, 0x08, 0x08}},
     {'%', {0x43, 0x33, 0x08, 0x66, 0x61}},
     {'\x7f', {0x06, 0x09, 0x09, 0x06, 0x00}},
 };
@@ -82,25 +84,46 @@ static void draw_centered(OledFrame *frame, unsigned left, unsigned region_width
     }
 }
 
-void MonitorScreen_Render(OledFrame *frame, CpuReading reading)
+enum {
+    LABEL_WIDTH = 21,
+    LOAD_LEFT = 23,
+    LOAD_WIDTH = 46,
+    TEMPERATURE_LEFT = 70,
+    TEMPERATURE_WIDTH = 58
+};
+
+static void draw_reading(OledFrame *frame, const char *label, unsigned y, TelemetryReading reading)
+{
+    char usage[5] = "--";
+    char temperature[6] = "--";
+    if (reading.state == TELEMETRY_LIVE) {
+        (void)snprintf(usage, sizeof(usage), "%u%%", (unsigned)reading.sample.usage_percent);
+        (void)snprintf(temperature, sizeof(temperature), "%u\x7f" "C",
+                       (unsigned)reading.sample.temperature_celsius);
+    }
+
+    draw_centered(frame, 0, LABEL_WIDTH, y + 3u, label, 1);
+    draw_centered(frame, LOAD_LEFT, LOAD_WIDTH, y, usage, 2);
+    draw_centered(frame, TEMPERATURE_LEFT, TEMPERATURE_WIDTH, y, temperature, 2);
+}
+
+void MonitorScreen_Render(OledFrame *frame, const TelemetryReading readings[TELEMETRY_DEVICE_COUNT])
 {
     memset(frame, 0, sizeof(*frame));
-    if (reading.state != CPU_LIVE) {
-        const char *message = reading.state == CPU_WAIT ? "WAIT" : "NO DATA";
-        draw_centered(frame, 0, OLED_WIDTH, 25, message, 2);
+    const TelemetryReading cpu = readings[TELEMETRY_CPU];
+    const TelemetryReading gpu = readings[TELEMETRY_GPU];
+    if (cpu.state != TELEMETRY_LIVE && gpu.state != TELEMETRY_LIVE) {
+        const bool waiting = cpu.state == TELEMETRY_WAIT || gpu.state == TELEMETRY_WAIT;
+        draw_centered(frame, 0, OLED_WIDTH, 25, waiting ? "WAIT" : "NO DATA", 2);
         return;
     }
 
-    char usage[5];
-    char temperature[6];
-    (void)snprintf(usage, sizeof(usage), "%u%%", (unsigned)reading.sample.usage_percent);
-    (void)snprintf(temperature, sizeof(temperature), "%u\x7f" "C", (unsigned)reading.sample.temperature_celsius);
-
-    draw_centered(frame, 0, 63, 9, "CPU LOAD", 1);
-    draw_centered(frame, 65, 63, 9, "TEMP", 1);
-    draw_centered(frame, 0, 63, 27, usage, 2);
-    draw_centered(frame, 65, 63, 27, temperature, 2);
-    for (unsigned y = 9; y <= 40; ++y) {
-        set_pixel(frame, 63, y);
+    draw_centered(frame, LOAD_LEFT, LOAD_WIDTH, 3, "LOAD", 1);
+    draw_centered(frame, TEMPERATURE_LEFT, TEMPERATURE_WIDTH, 3, "TEMP", 1);
+    draw_reading(frame, "CPU", 18, cpu);
+    draw_reading(frame, "GPU", 42, gpu);
+    for (unsigned x = 0; x < OLED_WIDTH; ++x) {
+        set_pixel(frame, x, 13);
+        set_pixel(frame, x, 36);
     }
 }

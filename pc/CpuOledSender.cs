@@ -1,17 +1,20 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+
 internal static class CpuOledSender
 {
     private const string DefaultPort = "COM7";
     private const int BaudRate = 115200;
     private const int SamplePeriodMs = 1000;
+    private static readonly string Version = typeof(CpuOledSender).Assembly.GetName().Version.ToString(3);
 
     private static int Main(string[] args)
     {
@@ -39,14 +42,15 @@ internal static class CpuOledSender
             Console.CancelKeyPress += cancel;
             try
             {
-                using (var telemetry = new CpuTelemetry())
+                using (var cpu = new CpuTelemetry())
+                using (var gpu = new GpuTelemetry())
                 {
-                    return probe ? Probe(telemetry, stop) : Send(telemetry, portName, stop);
+                    return probe ? Probe(cpu, gpu, stop) : Send(cpu, gpu, portName, stop);
                 }
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine("Could not read CPU telemetry: " + error.Message);
+                Console.Error.WriteLine("Could not read telemetry: " + error.Message);
                 return 1;
             }
             finally
@@ -58,38 +62,40 @@ internal static class CpuOledSender
 
     private static void PrintUsage()
     {
+        Console.WriteLine("CPU OLED v" + Version);
         Console.WriteLine("CpuOledSender.exe [COM7 | --probe | --help]");
-        Console.WriteLine("Default: COM7, 115200 8N1, one live sample per second. Ctrl+C stops sending.");
+        Console.WriteLine("Default: COM7, 115200 8N1, CPU and NVIDIA GPU sampled every second. Ctrl+C stops sending.");
         Console.WriteLine("--probe reads 3 samples without opening a serial port.");
     }
 
-    private static int Probe(CpuTelemetry telemetry, WaitHandle stop)
+    private static void ReadFrames(CpuTelemetry cpu, GpuTelemetry gpu, out string cpuFrame, out string gpuFrame)
     {
-        int validSamples = 0;
+        cpu.Read(out double? cpuUsage, out double? cpuTemperature);
+        gpu.Read(out double? gpuUsage, out double? gpuTemperature);
+        cpuFrame = TelemetryFrame.Encode(cpuUsage, cpuTemperature);
+        gpuFrame = TelemetryFrame.EncodeGpu(gpuUsage, gpuTemperature);
+    }
+
+    private static int Probe(CpuTelemetry cpu, GpuTelemetry gpu, WaitHandle stop)
+    {
+        int validCpuSamples = 0;
         for (int index = 0; index < 3 && !stop.WaitOne(SamplePeriodMs); ++index)
         {
-            telemetry.Read(out double? usage, out double? temperature);
-            string frame = TelemetryFrame.Encode(usage, temperature);
-            Console.WriteLine("CPU load {0}% | CPU Package {1} C", FormatValue(usage), FormatValue(temperature));
-            if (frame != null)
-            {
-                ++validSamples;
-                Console.WriteLine(frame.TrimEnd('\n'));
-            }
+            ReadFrames(cpu, gpu, out string cpuFrame, out string gpuFrame);
+            if (cpuFrame != null)
+                ++validCpuSamples;
+            Console.WriteLine(cpuFrame?.TrimEnd('\n') ?? "CPU sample unavailable.");
+            Console.WriteLine(gpuFrame?.TrimEnd('\n') ?? "NVIDIA GPU sample unavailable.");
         }
-        if (validSamples == 0)
-            Console.Error.WriteLine("No complete sample. If CPU Package is unavailable, run as administrator and check PawnIO.");
-        return validSamples > 0 ? 0 : 1;
+
+        if (validCpuSamples == 0)
+            Console.Error.WriteLine("No CPU sample. Run as administrator and check PawnIO if CPU Package is unavailable.");
+        return validCpuSamples > 0 ? 0 : 1;
     }
 
-    private static string FormatValue(double? value)
+    private static int Send(CpuTelemetry cpu, GpuTelemetry gpu, string portName, WaitHandle stop)
     {
-        return value?.ToString("0.0", CultureInfo.InvariantCulture) ?? "unavailable";
-    }
-
-    private static int Send(CpuTelemetry telemetry, string portName, WaitHandle stop)
-    {
-        Console.WriteLine("CPU OLED on {0} at {1} baud. Ctrl+C to stop.", portName, BaudRate);
+        Console.WriteLine("CPU OLED v{0} on {1} at {2} baud. Ctrl+C to stop.", Version, portName, BaudRate);
         SerialPort serial = null;
         string lastMessage = null;
         int delay = SamplePeriodMs;
@@ -98,12 +104,11 @@ internal static class CpuOledSender
             while (!stop.WaitOne(delay))
             {
                 Stopwatch clock = Stopwatch.StartNew();
-                telemetry.Read(out double? usage, out double? temperature);
-                string frame = TelemetryFrame.Encode(usage, temperature);
-                if (frame == null)
+                ReadFrames(cpu, gpu, out string cpuFrame, out string gpuFrame);
+                if (cpuFrame == null && gpuFrame == null)
                 {
                     PrintStatus(ref lastMessage,
-                        "Waiting for CPU load and CPU Package. If temperature stays unavailable, run as administrator and check PawnIO.");
+                        "Waiting for CPU or GPU data. Run as administrator for CPU Package access.");
                 }
                 else
                 {
@@ -111,8 +116,12 @@ internal static class CpuOledSender
                     {
                         if (serial == null)
                             serial = OpenPort(portName);
-                        serial.Write(frame);
-                        PrintStatus(ref lastMessage, "Sending live CPU load and CPU Package temperature.");
+                        serial.Write(cpuFrame + gpuFrame);
+                        string status = cpuFrame == null
+                            ? "Sending GPU data. Run as administrator for CPU Package access."
+                            : gpuFrame == null ? "Sending CPU data. NVIDIA GPU readings unavailable."
+                                               : "Sending live CPU and GPU data.";
+                        PrintStatus(ref lastMessage, status);
                     }
                     catch (Exception error) when (IsSerialError(error))
                     {

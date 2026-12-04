@@ -100,49 +100,78 @@ void __set_PRIMASK(uint32_t saved)
     }
 }
 
-static bool shows(CpuReading reading)
+static bool shows(TelemetryReading cpu, TelemetryReading gpu)
 {
+    const TelemetryReading readings[TELEMETRY_DEVICE_COUNT] = {cpu, gpu};
     OledFrame expected;
-    MonitorScreen_Render(&expected, reading);
+    MonitorScreen_Render(&expected, readings);
     return screen_on && memcmp(&display_ram, &expected, sizeof(expected)) == 0;
 }
 
 int main(void)
 {
-    const CpuReading wait = {.state = CPU_WAIT};
-    const CpuReading first = {.state = CPU_LIVE, .sample = {37, 56}};
-    const CpuReading newer = {.state = CPU_LIVE, .sample = {42, 61}};
-    const CpuReading expired = {.state = CPU_NO_DATA};
+    const TelemetryReading wait = {.state = TELEMETRY_WAIT};
+    const TelemetryReading first_cpu = {.state = TELEMETRY_LIVE, .sample = {37, 56}};
+    const TelemetryReading newer_cpu = {.state = TELEMETRY_LIVE, .sample = {42, 61}};
+    const TelemetryReading first_gpu = {.state = TELEMETRY_LIVE, .sample = {72, 64}};
+    const TelemetryReading newer_gpu = {.state = TELEMETRY_LIVE, .sample = {99, 85}};
+    const TelemetryReading expired = {.state = TELEMETRY_NO_DATA};
 
     MonitorApp_Start(&uart, &bus);
     MonitorApp_Poll();
-    EXPECT(shows(wait));
+    EXPECT(shows(wait, wait));
 
     receive_frame("@CPU,037,056*B1\n");
     MonitorApp_Poll();
-    EXPECT(shows(first));
+    EXPECT(shows(first_cpu, wait));
 
-    // The receive interrupt publishes a valid frame at 2999 just after the
-    // foreground releases the mailbox. The clock then reaches the old deadline.
+    // The interrupt publishes a sample at 2999 just after the foreground
+    // takes the snapshot. The clock then reaches the old deadline.
     tick = 2999;
     pending_uart_frame = "@CPU,042,061*A9\n";
     MonitorApp_Poll();
-    EXPECT(shows(first));
+    EXPECT(shows(first_cpu, wait));
     MonitorApp_Poll();
-    EXPECT(shows(newer));
+    EXPECT(shows(newer_cpu, expired));
 
     tick = 5998;
     receive_frame("@CPU,037,056*00\n");
     MonitorApp_Poll();
-    EXPECT(shows(newer));
+    EXPECT(shows(newer_cpu, expired));
 
     tick = 5999;
     MonitorApp_Poll();
-    EXPECT(shows(expired));
+    EXPECT(shows(expired, expired));
 
     receive_frame("@CPU,037,056*B1\n");
     MonitorApp_Poll();
-    EXPECT(shows(first));
+    EXPECT(shows(first_cpu, expired));
+    const OledFrame cpu_only = display_ram;
+
+    tick = 6100;
+    receive_frame("@CPU,037,056*B1\n@GPU,072,064*B5\n");
+    MonitorApp_Poll();
+    EXPECT(memcmp(&display_ram, &cpu_only, sizeof(cpu_only)) != 0);
+    EXPECT(shows(first_cpu, first_gpu));
+
+    tick = 9099;
+    receive_frame("@CPU,037,056*B1\n@GPU,072,064*00\n");
+    MonitorApp_Poll();
+    EXPECT(shows(first_cpu, first_gpu));
+    tick = 9100;
+    MonitorApp_Poll();
+    EXPECT(memcmp(&display_ram, &cpu_only, sizeof(cpu_only)) == 0);
+
+    tick = 9500;
+    receive_frame("@GPU,099,085*62\n");
+    MonitorApp_Poll();
+    EXPECT(shows(first_cpu, newer_gpu));
+    tick = 12099;
+    MonitorApp_Poll();
+    EXPECT(shows(expired, newer_gpu));
+    tick = 12500;
+    MonitorApp_Poll();
+    EXPECT(shows(expired, expired));
 
     puts("Board logic with simulated UART and OLED: passed");
     return 0;

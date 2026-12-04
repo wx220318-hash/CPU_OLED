@@ -4,9 +4,20 @@
 #include "stm32f1xx_hal.h"
 #include "cpu_protocol.h"
 
+typedef struct {
+    TelemetrySample sample;
+    uint32_t received_ms;
+    bool pending;
+} CpuUartReading;
+
+typedef struct {
+    CpuUartReading readings[TELEMETRY_DEVICE_COUNT];
+    uint32_t observed_ms;
+} CpuUartSnapshot;
+
 void CpuUart_Start(UART_HandleTypeDef *uart);
 void CpuUart_OnReceive(UART_HandleTypeDef *uart);
 void CpuUart_OnError(UART_HandleTypeDef *uart);
-bool CpuUart_Take(CpuSample *sample, uint32_t *received_ms, uint32_t *observed_ms);
+CpuUartSnapshot CpuUart_Take(void);
 
 #endif

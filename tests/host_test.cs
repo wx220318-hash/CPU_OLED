@@ -55,6 +55,12 @@ internal static class HostTest
         Expect(TelemetryFrame.Encode(37, CpuTelemetry.TryReadTemperature(temperature)) == "@CPU,037,056*B1\n",
             "next successful sample resumes output");
 
+        Expect(TelemetryFrame.EncodeGpu(72, 64) == "@GPU,072,064*B5\n", "GPU frame source and CRC");
+        Expect(TelemetryFrame.EncodeGpu(0, 52) == "@GPU,000,052*83\n", "idle GPU has valid zero load");
+        Expect(TelemetryFrame.EncodeGpu(12, null) == null, "missing GPU temperature suppresses only its frame");
+        Expect(TelemetryFrame.EncodeGpu(null, 64) == null, "missing GPU load suppresses only its frame");
+        Expect(TelemetryFrame.EncodeGpu(Double.NaN, 64) == null, "invalid GPU load suppresses its frame");
+
         Console.WriteLine("Windows telemetry: {0}/{1} passed", checks - failures, checks);
         return failures == 0 ? 0 : 1;
     }

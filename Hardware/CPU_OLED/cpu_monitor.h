@@ -4,23 +4,23 @@
 #include "cpu_protocol.h"
 
 typedef enum {
-    CPU_WAIT,
-    CPU_LIVE,
-    CPU_NO_DATA
-} CpuScreenState;
+    TELEMETRY_WAIT,
+    TELEMETRY_LIVE,
+    TELEMETRY_NO_DATA
+} TelemetryState;
 
 typedef struct {
-    CpuScreenState state;
-    CpuSample sample;
-} CpuReading;
+    TelemetryState state;
+    TelemetrySample sample;
+} TelemetryReading;
 
 typedef struct {
-    CpuReading reading;
+    TelemetryReading reading;
     uint32_t since_ms;
-} CpuMonitor;
+} TelemetryMonitor;
 
-void CpuMonitor_Start(CpuMonitor *monitor, uint32_t now_ms);
-void CpuMonitor_Accept(CpuMonitor *monitor, CpuSample sample, uint32_t received_ms);
-CpuReading CpuMonitor_Read(CpuMonitor *monitor, uint32_t now_ms);
+void TelemetryMonitor_Start(TelemetryMonitor *monitor, uint32_t now_ms);
+void TelemetryMonitor_Accept(TelemetryMonitor *monitor, TelemetrySample sample, uint32_t received_ms);
+TelemetryReading TelemetryMonitor_Read(TelemetryMonitor *monitor, uint32_t now_ms);
 
 #endif

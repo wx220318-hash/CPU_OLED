@@ -1,8 +1,8 @@
-# CPU OLED 监视器
+# CPU OLED 监视器 v1.1.0
 
-工程位于 `D:\STM32Workspace\CPU_OLED`。Windows 每秒采集一次 CPU 总占用率和 `CPU Package` 封装温度。OLED 用整数百分比和摄氏度显示。
+工程位于 `D:\STM32Workspace\CPU_OLED`。Windows 每秒采集 CPU 总占用率、GPU 核心占用率、GPU 核心温度和 `CPU Package` 封装温度。OLED 上行显示 CPU，下行显示 GPU，数值单位为百分比和摄氏度。
 
-上电显示 `WAIT`。从上电或最近一次有效接收起满 3 秒，屏幕清掉两项数字并显示 `NO DATA`。下一帧有效数据到达时自动恢复。电脑读不到任意一项、串口断开或收到坏帧时，超时继续从上一帧有效数据计算。
+上电显示 `WAIT`。CPU 和 GPU 各自按最后一帧有效数据计时。一路连续 3 秒没有有效帧时，该行两个数值显示 `--`，另一路仍可实时更新。两路都过期时显示 `NO DATA`。任一路收到有效帧后自动恢复。
 
 ## 接线
 
@@ -41,13 +41,15 @@ PB6 和 PB7 位于照片中靠近 WKUP、RST 的右侧排针。固件使用 I²C
 & 'D:\STM32Workspace\CPU_OLED\pc\CpuOledSender.exe' COM9
 ```
 
-`Ctrl+C` 停止发送。传入 `--probe` 可读取三组样本并打印串口帧，期间不开串口。该电脑已安装 PawnIO，管理员权限下已验证能够读取封装温度。程序使用 Windows 系统 CPU 时间和 LibreHardwareMonitor 0.9.6。[Microsoft CPU 时间接口](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) · [LibreHardwareMonitor 发行版](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6)
+`Ctrl+C` 停止发送。传入 `--probe` 可读取三组样本并打印串口帧，期间不开串口。CPU 使用 Windows 系统计时和 LibreHardwareMonitor 0.9.6。管理员权限和已安装的 PawnIO 用于读取 CPU 封装温度。GPU 读取 NVIDIA 驱动在 System32 提供的 NVML，选第 0 块 NVIDIA 显卡，这台电脑上是 RTX 4060 Laptop GPU。读取不到有效 GPU 数据时，GPU 行显示占位符。[Microsoft CPU 时间接口](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) · [LibreHardwareMonitor 发行版](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6) · [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/nvml-api-reference.html)
+
+新版上位机和初版固件组合时仍可显示 CPU。刷入同版本的新版固件后即可显示 GPU 行。
 
 ## 实物验收
 
 1. 关闭发送端，按板上 RST，确认屏幕从 `WAIT` 切到 `NO DATA`。
-2. 启动发送端，确认屏幕显示 CPU 使用率和温度。
-3. 保持开发板通电，按 `Ctrl+C` 停止发送。观察最近一帧起约 3 秒后，屏幕清掉两项数字并显示 `NO DATA`。
+2. 启动发送端，确认 CPU 和 GPU 两行都显示占用率和温度。
+3. 保持开发板通电，按 `Ctrl+C` 停止发送。观察最近一帧起约 3 秒后，屏幕清掉四项数字并显示 `NO DATA`。
 4. 再次运行发送端，确认读数自动恢复。
 
 桌面测试覆盖帧校验、超时边界、超时前到帧、定时计数回绕、OLED 缓冲区清除及 Windows 采样异常后恢复。实物下载和屏显需要按上面的流程确认。

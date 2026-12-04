@@ -4,18 +4,29 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef enum {
+    TELEMETRY_CPU,
+    TELEMETRY_GPU,
+    TELEMETRY_DEVICE_COUNT
+} TelemetryDevice;
+
 typedef struct {
     uint8_t usage_percent;
     uint8_t temperature_celsius;
-} CpuSample;
+} TelemetrySample;
+
+typedef struct {
+    TelemetryDevice device;
+    TelemetrySample sample;
+} TelemetryFrame;
 
 typedef struct {
     char body[14];
     uint8_t length;
     bool receiving;
-} CpuFrameParser;
+} TelemetryParser;
 
-void CpuFrame_Reset(CpuFrameParser *parser);
-bool CpuFrame_Push(CpuFrameParser *parser, uint8_t byte, CpuSample *sample);
+void TelemetryParser_Reset(TelemetryParser *parser);
+bool TelemetryParser_Push(TelemetryParser *parser, uint8_t byte, TelemetryFrame *frame);
 
 #endif
