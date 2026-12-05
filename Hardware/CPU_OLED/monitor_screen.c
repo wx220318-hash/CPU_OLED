@@ -35,6 +35,9 @@ static const struct {
     {'U', {0x3f, 0x40, 0x40, 0x40, 0x3f}},
     {'W', {0x7f, 0x20, 0x18, 0x20, 0x7f}},
     {'-', {0x08, 0x08, 0x08, 0x08, 0x08}},
+    {'H', {0x7f, 0x08, 0x08, 0x08, 0x7f}},
+    {'R', {0x7f, 0x09, 0x19, 0x29, 0x46}},
+    {'.', {0x00, 0x60, 0x60, 0x00, 0x00}},
     {'%', {0x43, 0x33, 0x08, 0x66, 0x61}},
     {'\x7f', {0x06, 0x09, 0x09, 0x06, 0x00}},
 };
@@ -124,6 +127,37 @@ void MonitorScreen_Render(OledFrame *frame, const TelemetryReading readings[TELE
     draw_reading(frame, "GPU", 42, gpu);
     for (unsigned x = 0; x < OLED_WIDTH; ++x) {
         set_pixel(frame, x, 13);
+        set_pixel(frame, x, 36);
+    }
+}
+
+void MonitorScreen_RenderRoom(OledFrame *frame, Dht11Reading reading)
+{
+    memset(frame, 0, sizeof(*frame));
+    draw_centered(frame, 0, OLED_WIDTH, 3, "ROOM", 1);
+    for (unsigned x = 0; x < OLED_WIDTH; ++x) {
+        set_pixel(frame, x, 13);
+    }
+    if (reading.state != DHT11_LIVE) {
+        draw_centered(frame, 0, OLED_WIDTH, 30, reading.state == DHT11_WAIT ? "WAIT" : "NO DATA", 2);
+        return;
+    }
+
+    const int signed_temperature = reading.temperature_tenths;
+    const unsigned temperature = (unsigned)(signed_temperature < 0
+        ? -signed_temperature : signed_temperature);
+    const unsigned humidity = reading.humidity_tenths;
+    char temperature_text[12];
+    char humidity_text[8];
+
+    (void)snprintf(temperature_text, sizeof(temperature_text), "%s%u.%u\x7f" "C",
+                   signed_temperature < 0 ? "-" : "", temperature / 10u, temperature % 10u);
+    (void)snprintf(humidity_text, sizeof(humidity_text), "%u.%u%%", humidity / 10u, humidity % 10u);
+    draw_centered(frame, 0, 32, 21, "TEMP", 1);
+    draw_centered(frame, 36, 92, 18, temperature_text, 2);
+    draw_centered(frame, 0, 32, 45, "HUM", 1);
+    draw_centered(frame, 36, 92, 42, humidity_text, 2);
+    for (unsigned x = 0; x < OLED_WIDTH; ++x) {
         set_pixel(frame, x, 36);
     }
 }

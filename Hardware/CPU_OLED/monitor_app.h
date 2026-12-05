@@ -1,9 +1,11 @@
 #ifndef MONITOR_APP_H
 #define MONITOR_APP_H
 
-#include "stm32f1xx_hal.h"
+#include "dht11.h"
+#include "rotary_encoder.h"
 
-void MonitorApp_Start(UART_HandleTypeDef *uart, I2C_HandleTypeDef *i2c);
+void MonitorApp_Start(UART_HandleTypeDef *uart, I2C_HandleTypeDef *i2c,
+                      RotaryEncoder *encoder, Dht11 *sensor);
 void MonitorApp_Poll(void);
 
 #endif

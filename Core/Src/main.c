@@ -46,6 +46,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+static RotaryEncoder encoder;
+static Dht11 sensor;
 
 /* USER CODE END PV */
 
@@ -65,6 +67,18 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
   CpuUart_OnError(huart);
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
+{
+  if (gpio_pin == ROOM_DATA_Pin)
+  {
+    Dht11_OnFallingEdge(&sensor);
+  }
+  else if (gpio_pin == ENCODER_A_Pin || gpio_pin == ENCODER_B_Pin)
+  {
+    RotaryEncoder_OnEdge(&encoder);
+  }
 }
 /* USER CODE END 0 */
 
@@ -100,7 +114,9 @@ int main(void)
   MX_I2C1_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  MonitorApp_Start(&huart1, &hi2c1);
+  RotaryEncoder_Start(&encoder, ENCODER_A_GPIO_Port, ENCODER_A_Pin, ENCODER_B_Pin);
+  Dht11_Start(&sensor, ROOM_DATA_GPIO_Port, ROOM_DATA_Pin);
+  MonitorApp_Start(&huart1, &hi2c1, &encoder, &sensor);
 
   /* USER CODE END 2 */
 
