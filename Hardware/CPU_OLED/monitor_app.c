@@ -1,24 +1,17 @@
 #include "monitor_app.h"
 
-#include <string.h>
-
 #include "cpu_uart.h"
 #include "monitor_screen.h"
-#include "ssd1306.h"
+#include "tft_lcd.h"
 
-enum { OLED_RETRY_MS = 250 };
-typedef enum { PAGE_PC, PAGE_ROOM } MonitorPage;
+enum { TFT_RETRY_MS = 1500 };
 
 static TelemetryMonitor monitors[TELEMETRY_DEVICE_COUNT];
-static I2C_HandleTypeDef *display_bus;
-static RotaryEncoder *page_encoder;
-static Dht11 *room_sensor;
-static Ssd1306 display;
-static OledFrame frame;
-static MonitorPage selected_page;
-static MonitorPage displayed_page;
 static TelemetryReading displayed[TELEMETRY_DEVICE_COUNT];
+static Dht11 *room_sensor;
 static Dht11Reading displayed_room;
+static CpuHistory history;
+static bool history_dirty;
 static bool display_ready;
 static uint32_t last_display_attempt;
 
@@ -36,33 +29,25 @@ static bool same_room_reading(Dht11Reading left, Dht11Reading right)
            left.humidity_tenths == right.humidity_tenths;
 }
 
-void MonitorApp_Start(UART_HandleTypeDef *uart, I2C_HandleTypeDef *i2c,
-                      RotaryEncoder *encoder, Dht11 *sensor)
+void MonitorApp_Start(UART_HandleTypeDef *uart, Dht11 *sensor)
 {
     const uint32_t now = HAL_GetTick();
     for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
         TelemetryMonitor_Start(&monitors[device], now);
     }
     CpuUart_Start(uart);
-    display_bus = i2c;
-    page_encoder = encoder;
     room_sensor = sensor;
-    selected_page = PAGE_PC;
+    history_dirty = false;
     display_ready = false;
-    last_display_attempt = now - OLED_RETRY_MS;
+    last_display_attempt = now - TFT_RETRY_MS;
 }
 
 void MonitorApp_Poll(void)
 {
-    const CpuUartSnapshot incoming = CpuUart_Take();
+    const CpuUartSnapshot incoming = CpuUart_Take(&history);
     const uint32_t now = incoming.observed_ms;
-    if (RotaryEncoder_TakePageChange(page_encoder)) {
-        selected_page = selected_page == PAGE_PC ? PAGE_ROOM : PAGE_PC;
-    }
+    history_dirty = history_dirty || incoming.history_changed;
 
-    const bool page_changed = selected_page != displayed_page;
-    bool changed = !display_ready || page_changed;
-    bool hide_previous = page_changed;
     TelemetryReading current[TELEMETRY_DEVICE_COUNT];
     for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
         const CpuUartReading received = incoming.readings[device];
@@ -70,51 +55,43 @@ void MonitorApp_Poll(void)
             TelemetryMonitor_Accept(&monitors[device], received.sample, received.received_ms);
         }
         current[device] = TelemetryMonitor_Read(&monitors[device], now);
-        if (selected_page == PAGE_PC) {
-            changed = changed || !same_reading(current[device], displayed[device]);
-            hide_previous = hide_previous || (displayed[device].state == TELEMETRY_LIVE &&
-                                              current[device].state != TELEMETRY_LIVE);
-        }
     }
     if (!Dht11_Poll(room_sensor, now)) {
         return;
     }
 
-    const Dht11Reading room = Dht11_Read(room_sensor);
-    if (selected_page == PAGE_ROOM) {
-        changed = changed || !same_room_reading(room, displayed_room);
-        hide_previous = hide_previous || (displayed_room.state == DHT11_LIVE &&
-                                          room.state != DHT11_LIVE);
-    }
-    if (!changed) {
-        return;
-    }
-
-    if (!display_ready) {
-        if ((now - last_display_attempt) < OLED_RETRY_MS) {
+    const bool redraw_all = !display_ready;
+    if (redraw_all) {
+        if ((now - last_display_attempt) < TFT_RETRY_MS) {
             return;
         }
         last_display_attempt = now;
-        if (!Ssd1306_Connect(&display, display_bus)) {
+        if (TftLcd_Initialize() == TFT_LCD_NONE) {
             return;
+        }
+        MonitorScreen_DrawBase();
+    }
+
+    for (unsigned device = 0; device < TELEMETRY_DEVICE_COUNT; ++device) {
+        if (redraw_all || !same_reading(current[device], displayed[device])) {
+            MonitorScreen_DrawDevice((TelemetryDevice)device, current[device]);
+            displayed[device] = current[device];
         }
     }
 
-    if (selected_page == PAGE_PC) {
-        MonitorScreen_Render(&frame, current);
-    } else {
-        MonitorScreen_RenderRoom(&frame, room);
-    }
-    display_ready = Ssd1306_Write(&display, &frame, display_ready && hide_previous);
-    if (!display_ready) {
-        last_display_attempt = HAL_GetTick();
-        return;
+    const Dht11Reading room = Dht11_Read(room_sensor);
+    if (redraw_all || !same_room_reading(room, displayed_room)) {
+        MonitorScreen_DrawRoom(room);
+        displayed_room = room;
     }
 
-    displayed_page = selected_page;
-    if (selected_page == PAGE_PC) {
-        memcpy(displayed, current, sizeof(displayed));
-    } else {
-        displayed_room = room;
+    if (redraw_all || history_dirty) {
+        MonitorScreen_DrawHistory(&history);
+        history_dirty = false;
+    }
+
+    if (redraw_all) {
+        TftLcd_EnableBacklight();
+        display_ready = true;
     }
 }

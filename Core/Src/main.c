@@ -18,14 +18,15 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "i2c.h"
 #include "usart.h"
 #include "gpio.h"
+#include "fsmc.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "cpu_uart.h"
 #include "monitor_app.h"
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,7 +47,6 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static RotaryEncoder encoder;
 static Dht11 sensor;
 
 /* USER CODE END PV */
@@ -75,11 +75,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
   {
     Dht11_OnFallingEdge(&sensor);
   }
-  else if (gpio_pin == ENCODER_A_Pin || gpio_pin == ENCODER_B_Pin)
-  {
-    RotaryEncoder_OnEdge(&encoder);
-  }
 }
+
 /* USER CODE END 0 */
 
 /**
@@ -111,12 +108,11 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_I2C1_Init();
+  MX_FSMC_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  RotaryEncoder_Start(&encoder, ENCODER_A_GPIO_Port, ENCODER_A_Pin, ENCODER_B_Pin);
   Dht11_Start(&sensor, ROOM_DATA_GPIO_Port, ROOM_DATA_Pin);
-  MonitorApp_Start(&huart1, &hi2c1, &encoder, &sensor);
+  MonitorApp_Start(&huart1, &sensor);
 
   /* USER CODE END 2 */
 

@@ -57,15 +57,13 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define LCD_BL_Pin GPIO_PIN_0
+#define LCD_BL_GPIO_Port GPIOB
+#define LCD_TOUCH_CS_Pin GPIO_PIN_11
+#define LCD_TOUCH_CS_GPIO_Port GPIOF
 #define ROOM_DATA_Pin GPIO_PIN_10
 #define ROOM_DATA_GPIO_Port GPIOB
 #define ROOM_DATA_EXTI_IRQn EXTI15_10_IRQn
-#define ENCODER_A_Pin GPIO_PIN_8
-#define ENCODER_A_GPIO_Port GPIOB
-#define ENCODER_A_EXTI_IRQn EXTI9_5_IRQn
-#define ENCODER_B_Pin GPIO_PIN_9
-#define ENCODER_B_GPIO_Port GPIOB
-#define ENCODER_B_EXTI_IRQn EXTI9_5_IRQn
 
 /* USER CODE BEGIN Private defines */
 
